@@ -39,6 +39,7 @@
   button.primary { background: var(--wine); color: #fff; }
   button.primary:hover:not(:disabled) { background: var(--wine-hi); }
   button:disabled { opacity: .4; cursor: default; }
+  .shp { display: flex; align-items: center; gap: 8px; } .shp output { min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
   input[type=range] { width: 120px; accent-color: var(--wine-hi); }
   .addrow { display: flex; gap: 8px; align-items: center; }
   .addrow #add2 { flex: 1; }
@@ -208,6 +209,10 @@
       <label class="row">File type
         <select id="type"><option value="image/jpeg">JPG</option><option value="image/png">PNG</option></select>
       </label>
+      <label class="row" title="Unsharp mask on the finished slides. Helps when a panel was scaled up and looks soft.">Sharpen
+        <span class="shp"><input type="range" id="sharp" min="0" max="100" step="5" value="0"><output id="sharpv">0</output></span>
+      </label>
+      <button id="cmp" type="button" title="Hold to see the post preview without sharpening" disabled>Hold to compare</button>
       <div class="row dir"><span id="dirname"></span><button id="pick" title="Folder the slides are saved to">Choose folder…</button></div>
       <button id="all" class="primary" disabled>Save all slides</button>
       <button id="zip" disabled title="Download all slides as one ZIP file">Download ZIP</button>
@@ -221,7 +226,7 @@ const FORMATS = { "4:5": { w: 1080, h: 1350 }, "1:1": { w: 1080, h: 1080 }, "1.9
 const MAXN = 10;
 const $ = s => document.querySelector(s);
 const vp = $("#vp"), stage = $("#stage"), page = $("#page"), side = $("#list"), hint = $("#hint");
-const fmtSel = $("#fmt"), defNSel = $("#defN"), zoomEl = $("#zoom"), typeSel = $("#type"), allBtn = $("#all"), zipBtn = $("#zip");
+const fmtSel = $("#fmt"), defNSel = $("#defN"), zoomEl = $("#zoom"), typeSel = $("#type"), allBtn = $("#all"), zipBtn = $("#zip"), sharpEl = $("#sharp"), cmpBtn = $("#cmp");
 
 let imgW = 0, imgH = 0, P = 0, base = "seite", zoom = 1, fmt = "4:5", defN = 1;
 let frames = [], sel = null, drag = null;
@@ -232,12 +237,27 @@ let fullOpt = { border: false, auto: true, fill: "#ffffff", scale: 100, rect: nu
 const cleanFull = o => ({ border: !!(o && o.border), auto: !o || o.auto !== false,
   fill: o && /^#[0-9a-f]{6}$/i.test(o.fill) ? o.fill : "#ffffff", scale: clamp(Math.round(o && +o.scale) || 100, 30, 100),
   rect: o && o.rect && [o.rect.x, o.rect.y, o.rect.w, o.rect.h].every(Number.isFinite) && o.rect.w > 0 && o.rect.h > 0 ? { x: o.rect.x, y: o.rect.y, w: o.rect.w, h: o.rect.h } : null });
+let sharp = 0, cmpOn = false;   // sharpen amount 0-100; cmpOn: hold-to-compare shows the unsharpened preview
+const cleanSharp = v => clamp(Math.round(+v) || 0, 0, 100);
+function sharpen(g, W, H) {
+  if (!sharp || cmpOn || W < 400) return;   // not on small thumbnails
+  const a = sharp / 100 * 1.2, src = g.getImageData(0, 0, W, H), s = src.data, out = g.createImageData(W, H), o = out.data;
+  o.set(s);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = (y * W + x) * 4;
+    for (let c = 0; c < 3; c++) {
+      const v = s[i + c] * (1 + 4 * a) - a * (s[i - 4 + c] + s[i + 4 + c] + s[i - W * 4 + c] + s[i + W * 4 + c]);
+      o[i + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+  g.putImageData(out, 0, 0);
+}
 let curBlob = null, origName = "seite", saveT = 0;
 function persist() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     if (!curBlob) return;
-    kv("put", "session", { blob: curBlob, name: origName, fmt, defN, fullPage, fullOpt, type: typeSel.value,
+    kv("put", "session", { blob: curBlob, name: origName, fmt, defN, fullPage, fullOpt, sharp, type: typeSel.value,
       frames: frames.map(({ x, y, w, n, mask, auto, fill }) => ({ x, y, w, n, mask, auto, fill })) });
   }, 400);
 }
@@ -307,7 +327,7 @@ $("#newp").addEventListener("click", async () => {
   location.reload();
 });
 $("#psave").addEventListener("click", () => {
-  const data = { app: "crop-o-matic", v: 1, src: { name: origName, w: imgW, h: imgH }, fmt, defN, fullPage, fullOpt, type: typeSel.value,
+  const data = { app: "crop-o-matic", v: 1, src: { name: origName, w: imgW, h: imgH }, fmt, defN, fullPage, fullOpt, sharp, type: typeSel.value,
     frames: frames.map(({ x, y, w, n, mask, auto, fill }) => ({ x, y, w, n, mask, auto, fill })) };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
@@ -333,6 +353,7 @@ $("#pload").addEventListener("change", async e => {
   if (FORMATS[d.fmt]) { fmt = d.fmt; fmtSel.value = fmt; }
   defN = clamp(Math.round(+d.defN) || 1, 1, MAXN); defNSel.value = defN;
   fullPage = d.fullPage !== false; fullOpt = cleanFull(d.fullOpt);
+  setSharp(d.sharp);
   if (d.type === "image/png" || d.type === "image/jpeg") typeSel.value = d.type;
   const pj = { frames: cleanFrames(d.frames), w: d.src.w, h: d.src.h };
   if (curBlob && origName === d.src.name) {
@@ -631,6 +652,11 @@ function setN(f, n) {
 }
 defNSel.addEventListener("change", () => { defN = +defNSel.value; persist(); });
 typeSel.addEventListener("change", persist);
+function setSharp(v) { sharp = cleanSharp(v); sharpEl.value = sharp; $("#sharpv").textContent = sharp; }
+sharpEl.addEventListener("input", () => { setSharp(sharpEl.value); queuePreview(); });
+const cmp = on => { cmpOn = on; renderPost(); };
+cmpBtn.addEventListener("pointerdown", e => { cmpBtn.setPointerCapture(e.pointerId); cmp(true); });
+["pointerup", "pointercancel"].forEach(t => cmpBtn.addEventListener(t, () => cmp(false)));
 fmtSel.addEventListener("change", () => { fmt = fmtSel.value; frames.forEach(fit); layoutAll(); renderSide(); });
 
 /* ---------- Side bar ---------- */
@@ -665,7 +691,7 @@ function fullCard(W, H) {
 }
 function renderSide() {
   side.innerHTML = "";
-  allBtn.disabled = zipBtn.disabled = !frames.length;
+  allBtn.disabled = zipBtn.disabled = cmpBtn.disabled = !frames.length;
   $("#psave").disabled = !imgW;
   renderPost();
   $("#add2").disabled = !imgW;
@@ -789,7 +815,7 @@ function renderPost() {
     postUpdate();
   }
   if (showF) { const f = showF; showF = null; requestAnimationFrame(() => showInPost(f)); }
-  postSlides.forEach(({ cv, f, k, full }) => full ? drawFull(cv.getContext("2d"), pw, ph) : drawSlide(cv.getContext("2d"), f, k, pw, ph));
+  postSlides.forEach(({ cv, f, k, full }) => { const g = cv.getContext("2d"); full ? drawFull(g, pw, ph) : drawSlide(g, f, k, pw, ph); sharpen(g, pw, ph); });
 }
 pscroll.addEventListener("scroll", postUpdate);
 $("#pprev").addEventListener("click", () => pscroll.scrollBy({ left: -pscroll.clientWidth, behavior: "smooth" }));
@@ -918,7 +944,7 @@ async function exportFrames(list, asZip = false, withFull = false) {
     if (f.mask && f.auto) f.fill = edgeColor(f.mask);
     for (let k = 0; k < f.n; k++) {
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-      drawSlide(cv.getContext("2d"), f, k, W, H);
+      drawSlide(cv.getContext("2d"), f, k, W, H); sharpen(cv.getContext("2d"), W, H);
       const blob = await new Promise(r => cv.toBlob(r, type, 0.95));
       const name = f.n === 1 ? `${base}_p${pad(i + 1)}.${ext}` : `${base}_p${pad(i + 1)}_${k + 1}-${f.n}.${ext}`;
       await emit(name, blob);
@@ -926,7 +952,7 @@ async function exportFrames(list, asZip = false, withFull = false) {
   }
   if (withFull && fullPage) {
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    drawFull(cv.getContext("2d"), W, H);
+    drawFull(cv.getContext("2d"), W, H); sharpen(cv.getContext("2d"), W, H);
     const blob = await new Promise(r => cv.toBlob(r, type, 0.95));
     const name = `${base}_p${pad(frames.length + 1)}_whole-page.${ext}`;
     await emit(name, blob);
@@ -950,6 +976,7 @@ kv("get", "session").then(sv => {
   fmt = FORMATS[sv.fmt] ? sv.fmt : fmt; fmtSel.value = fmt;
   defN = sv.defN || 1; defNSel.value = defN;
   fullPage = sv.fullPage !== false; fullOpt = cleanFull(sv.fullOpt);
+  setSharp(sv.sharp);
   if (sv.type) typeSel.value = sv.type;
   loadURL(URL.createObjectURL(sv.blob), sv.name, sv.blob, sv.frames);
 });

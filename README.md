@@ -15,6 +15,7 @@ Everything runs in your browser. Your images are never uploaded.
 - Mask crops: crop a panel freely; the rest of the frame is filled with the crop's edge colour, and the frame may reach beyond the page edge
 - Whole-page slide as the last slide: border colour (auto or manual), size, and a crop box
 - Live Instagram-style post preview that follows your selection
+- Optional sharpening (unsharp mask) with a hold-to-compare button, applied to the preview and the exported slides
 - Reorder panels by dragging, global slide numbers, 20-slide limit enforced
 - Save and load projects (frames and settings, no image); swap in a higher-resolution source and the frames scale with it
 - Remembers your last page in the browser. Files are only written when you click save.
