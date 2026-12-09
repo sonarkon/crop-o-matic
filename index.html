@@ -82,6 +82,9 @@
   aside { width: 320px; flex: none; background: var(--panel); color: var(--text); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
   #side { border-right: 1px solid var(--line); }
   #rside { border-left: 1px solid var(--line); }
+  .credit { margin-top: auto; padding-top: 12px; font-size: 11px; color: var(--dim); text-align: right; }
+  .credit a { color: inherit; }
+  .credit a:hover { color: var(--text); }
   #post[hidden] { display: none; }
   .phead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .phead button { padding: 1px 8px; }
@@ -217,6 +220,11 @@
       <button id="all" class="primary" disabled>Save all slides</button>
       <button id="zip" disabled title="Download all slides as one ZIP file">Download ZIP</button>
     </section>
+    <footer class="credit">
+      © 2026 sonarkon ·
+      <a href="https://github.com/sonarkon/crop-o-matic" target="_blank" rel="noopener">Source (MIT)</a> ·
+      <a href="https://ko-fi.com/S7Z228X1UL" target="_blank" rel="noopener">☕ Ko-fi</a>
+    </footer>
   </aside>
 </main>
 
