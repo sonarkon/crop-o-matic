@@ -249,16 +249,31 @@ let sharp = 0, cmpOn = false;   // sharpen amount 0-100; cmpOn: hold-to-compare 
 const cleanSharp = v => clamp(Math.round(+v) || 0, 0, 100);
 function sharpen(g, W, H) {
   if (!sharp || cmpOn || W < 400) return;   // not on small thumbnails
-  const a = sharp / 100 * 1.2, src = g.getImageData(0, 0, W, H), s = src.data, out = g.createImageData(W, H), o = out.data;
-  o.set(s);
-  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-    const i = (y * W + x) * 4;
-    for (let c = 0; c < 3; c++) {
-      const v = s[i + c] * (1 + 4 * a) - a * (s[i - 4 + c] + s[i + 4 + c] + s[i - W * 4 + c] + s[i + W * 4 + c]);
-      o[i + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+  // Unsharp mask: original + amount * (original - blurred). The radius grows with the size, so preview and export look alike.
+  const r = Math.max(2, Math.round(W / 270)), amount = sharp / 100 * 3.5;
+  const img = g.getImageData(0, 0, W, H), s = img.data, n = W * H;
+  const blur = new Float32Array(n * 3), tmp = new Float32Array(n * 3), k = 2 * r + 1;
+  for (let y = 0; y < H; y++) for (let c = 0; c < 3; c++) {          // horizontal box blur
+    let acc = 0;
+    for (let x = -r; x <= r; x++) acc += s[(y * W + clamp(x, 0, W - 1)) * 4 + c];
+    for (let x = 0; x < W; x++) {
+      tmp[(y * W + x) * 3 + c] = acc / k;
+      acc += s[(y * W + Math.min(x + r + 1, W - 1)) * 4 + c] - s[(y * W + Math.max(x - r, 0)) * 4 + c];
     }
   }
-  g.putImageData(out, 0, 0);
+  for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) {          // vertical box blur
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += tmp[(clamp(y, 0, H - 1) * W + x) * 3 + c];
+    for (let y = 0; y < H; y++) {
+      blur[(y * W + x) * 3 + c] = acc / k;
+      acc += tmp[(Math.min(y + r + 1, H - 1) * W + x) * 3 + c] - tmp[(Math.max(y - r, 0) * W + x) * 3 + c];
+    }
+  }
+  for (let p = 0; p < n; p++) for (let c = 0; c < 3; c++) {
+    const v = s[p * 4 + c] + amount * (s[p * 4 + c] - blur[p * 3 + c]);
+    s[p * 4 + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+  g.putImageData(img, 0, 0);
 }
 let curBlob = null, origName = "seite", saveT = 0;
 function persist() {
