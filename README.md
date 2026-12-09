@@ -23,13 +23,20 @@ Everything runs in your browser. Your images are never uploaded.
 
 ## Use it
 
-Open the hosted page, or run it locally:
+The local helper is optional. Pick what suits you:
 
-```bash
-python3 serve.py
-```
+- **Hosted page:** open https://sonarkon.github.io/crop-o-matic/. Nothing to install.
+- **Open `index.html` directly** (double-click, `file://`): everything works except the demo button, and browser storage may be limited.
+- **With the helper:** `python3 serve.py`, then open http://127.0.0.1:8765/. On macOS you can double-click `start.command`.
 
-Then open http://127.0.0.1:8765/. The optional helper saves slides into an `export/` folder next to the script in any browser. On macOS you can double-click `start.command`.
+| | Hosted or `file://` | With `serve.py` |
+|---|---|---|
+| Edit, preview, sharpen, save/load projects | yes | yes |
+| ZIP or single-file download | yes | yes |
+| Save into a folder | Chrome, Edge, Arc, Brave ("Choose folder…") | any browser, into `export/` next to the script, no dialog |
+| Demo page button | hosted only | yes |
+
+Use the helper if you work in Safari or Firefox, or want slides saved without any folder dialog or download prompts.
 
 ## Tips
 
