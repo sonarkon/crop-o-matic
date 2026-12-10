@@ -14,8 +14,8 @@
 <meta property="og:description" content="Frame panels, cut wide panels into seamless carousel slides, mask crops, preview the post. Runs in your browser.">
 <meta property="og:url" content="https://sonarkon.github.io/crop-o-matic/">
 <meta property="og:image" content="https://sonarkon.github.io/crop-o-matic/og.png">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Crop-o-Matic">
 <meta name="twitter:description" content="Comic pages to Instagram carousels. Runs in your browser, nothing is uploaded.">
@@ -249,29 +249,33 @@ let sharp = 0, cmpOn = false;   // sharpen amount 0-100; cmpOn: hold-to-compare 
 const cleanSharp = v => clamp(Math.round(+v) || 0, 0, 100);
 function sharpen(g, W, H) {
   if (!sharp || cmpOn || W < 400) return;   // not on small thumbnails
-  // Unsharp mask: original + amount * (original - blurred). The radius grows with the size, so preview and export look alike.
+  // Unsharp mask on brightness only: the same step is added to red, green and blue, so black outlines
+  // never get coloured fringes. The radius grows with the size, so preview and export look alike.
   const r = Math.max(2, Math.round(W / 270)), amount = sharp / 100 * 3.5;
   const img = g.getImageData(0, 0, W, H), s = img.data, n = W * H;
-  const blur = new Float32Array(n * 3), tmp = new Float32Array(n * 3), k = 2 * r + 1;
-  for (let y = 0; y < H; y++) for (let c = 0; c < 3; c++) {          // horizontal box blur
+  const lum = new Float32Array(n), tmp = new Float32Array(n), blur = new Float32Array(n), k = 2 * r + 1;
+  for (let p = 0; p < n; p++) lum[p] = 0.299 * s[p * 4] + 0.587 * s[p * 4 + 1] + 0.114 * s[p * 4 + 2];
+  for (let y = 0; y < H; y++) {                                      // horizontal box blur
     let acc = 0;
-    for (let x = -r; x <= r; x++) acc += s[(y * W + clamp(x, 0, W - 1)) * 4 + c];
+    for (let x = -r; x <= r; x++) acc += lum[y * W + clamp(x, 0, W - 1)];
     for (let x = 0; x < W; x++) {
-      tmp[(y * W + x) * 3 + c] = acc / k;
-      acc += s[(y * W + Math.min(x + r + 1, W - 1)) * 4 + c] - s[(y * W + Math.max(x - r, 0)) * 4 + c];
+      tmp[y * W + x] = acc / k;
+      acc += lum[y * W + Math.min(x + r + 1, W - 1)] - lum[y * W + Math.max(x - r, 0)];
     }
   }
-  for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) {          // vertical box blur
+  for (let x = 0; x < W; x++) {                                      // vertical box blur
     let acc = 0;
-    for (let y = -r; y <= r; y++) acc += tmp[(clamp(y, 0, H - 1) * W + x) * 3 + c];
+    for (let y = -r; y <= r; y++) acc += tmp[clamp(y, 0, H - 1) * W + x];
     for (let y = 0; y < H; y++) {
-      blur[(y * W + x) * 3 + c] = acc / k;
-      acc += tmp[(Math.min(y + r + 1, H - 1) * W + x) * 3 + c] - tmp[(Math.max(y - r, 0) * W + x) * 3 + c];
+      blur[y * W + x] = acc / k;
+      acc += tmp[Math.min(y + r + 1, H - 1) * W + x] - tmp[Math.max(y - r, 0) * W + x];
     }
   }
-  for (let p = 0; p < n; p++) for (let c = 0; c < 3; c++) {
-    const v = s[p * 4 + c] + amount * (s[p * 4 + c] - blur[p * 3 + c]);
-    s[p * 4 + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+  for (let p = 0; p < n; p++) {
+    const i = p * 4, R_ = s[i], G = s[i + 1], B = s[i + 2];
+    // limited so that no channel clips on its own, which would shift the colour
+    const d = clamp(amount * (lum[p] - blur[p]), -Math.min(R_, G, B), 255 - Math.max(R_, G, B));
+    s[i] = R_ + d; s[i + 1] = G + d; s[i + 2] = B + d;
   }
   g.putImageData(img, 0, 0);
 }
@@ -495,9 +499,13 @@ function fitMask(f) {
   m.x = clamp(m.x, x0, x1 - m.w); m.y = clamp(m.y, y0, y1 - m.h);
 }
 function moveFrameBy(f, dx, dy) {
-  const L = lim(f), ox = f.x, oy = f.y;
+  const L = lim(f);
   f.x = clamp(f.x + dx, L.x0, L.x1 - f.w); f.y = clamp(f.y + dy, L.y0, L.y1 - fh(f));
-  if (f.mask) { f.mask.x += f.x - ox; f.mask.y += f.y - oy; fitMask(f); }
+  // The mask stays where it is on the page; the frame only takes it along once its edge reaches it.
+  if (f.mask) {
+    if (drag && drag.type === "move") { f.mask.w = drag.mw; f.mask.h = drag.mh; }   // never shrink for good while dragging
+    fitMask(f);
+  }
 }
 function enableMask(f) {
   const [x0, y0, x1, y1] = maskBounds(f), w = x1 - x0, h = y1 - y0;
@@ -587,7 +595,7 @@ stage.addEventListener("pointerdown", e => {
     } else if (h) {
       const c = h.dataset.c, hh = fh(f);
       drag = { type: "resize", f, ax: c.includes("w") ? f.x + f.w : f.x, ay: c.includes("n") ? f.y + hh : f.y };
-    } else drag = { type: "move", f, ox: p.x - f.x, oy: p.y - f.y, lx: f.x, ly: f.y };
+    } else drag = { type: "move", f, ox: p.x - f.x, oy: p.y - f.y, lx: f.x, ly: f.y, mw: f.mask && f.mask.w, mh: f.mask && f.mask.h };
   } else {
     drag = { type: "create", ax: clamp(p.x, 0, imgW), ay: clamp(p.y, 0, imgH), sx: e.clientX, sy: e.clientY, f: null };
   }
