@@ -240,6 +240,10 @@ let imgW = 0, imgH = 0, P = 0, base = "seite", zoom = 1, fmt = "4:5", defN = 1;
 let frames = [], sel = null, drag = null;
 // Remembers page and frames in the browser (browser storage only, files are never written automatically)
 let fullPage = true, pageFill = null;
+let fullPos = null;   // number of panels before the whole-page slide; null = last
+const fp = () => fullPos == null ? frames.length : clamp(fullPos, 0, frames.length);
+const cleanPos = v => Number.isInteger(v) && v >= 0 ? v : null;
+const fullStart = () => frames.slice(0, fp()).reduce((a, g) => a + g.n, 0) + 1;   // slide number of the whole page
 let fullOpt = { border: false, auto: true, fill: "#ffffff", scale: 100, rect: null };   // rect: crop of the page for the last slide (image pixels), null = whole page
 
 const cleanFull = o => ({ border: !!(o && o.border), auto: !o || o.auto !== false,
@@ -284,7 +288,7 @@ function persist() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     if (!curBlob) return;
-    kv("put", "session", { blob: curBlob, name: origName, fmt, defN, fullPage, fullOpt, sharp, type: typeSel.value,
+    kv("put", "session", { blob: curBlob, name: origName, fmt, defN, fullPage, fullPos, fullOpt, sharp, type: typeSel.value,
       frames: frames.map(({ x, y, w, n, mask, auto, fill }) => ({ x, y, w, n, mask, auto, fill })) });
   }, 400);
 }
@@ -354,7 +358,7 @@ $("#newp").addEventListener("click", async () => {
   location.reload();
 });
 $("#psave").addEventListener("click", () => {
-  const data = { app: "crop-o-matic", v: 1, src: { name: origName, w: imgW, h: imgH }, fmt, defN, fullPage, fullOpt, sharp, type: typeSel.value,
+  const data = { app: "crop-o-matic", v: 1, src: { name: origName, w: imgW, h: imgH }, fmt, defN, fullPage, fullPos, fullOpt, sharp, type: typeSel.value,
     frames: frames.map(({ x, y, w, n, mask, auto, fill }) => ({ x, y, w, n, mask, auto, fill })) };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
@@ -379,7 +383,7 @@ $("#pload").addEventListener("change", async e => {
   if (!d || (d.app !== "crop-o-matic" && d.app !== "gcj-cropper") || !d.src || !(d.src.w > 0) || !(d.src.h > 0)) { toast("This is not a project file of this tool."); return; }
   if (FORMATS[d.fmt]) { fmt = d.fmt; fmtSel.value = fmt; }
   defN = clamp(Math.round(+d.defN) || 1, 1, MAXN); defNSel.value = defN;
-  fullPage = d.fullPage !== false; fullOpt = cleanFull(d.fullOpt);
+  fullPage = d.fullPage !== false; fullPos = cleanPos(d.fullPos); fullOpt = cleanFull(d.fullOpt);
   setSharp(d.sharp);
   if (d.type === "image/png" || d.type === "image/jpeg") typeSel.value = d.type;
   const pj = { frames: cleanFrames(d.frames), w: d.src.w, h: d.src.h };
@@ -469,7 +473,7 @@ function layoutFrame(f) {
   el.classList.toggle("multi", f.n > 1);
   el.classList.toggle("sel", f === sel);
 }
-const firstSlide = f => frames.slice(0, frames.indexOf(f)).reduce((a, g) => a + g.n, 0) + 1;
+const firstSlide = f => { const i = frames.indexOf(f); return frames.slice(0, i).reduce((a, g) => a + g.n, 0) + 1 + (fullPage && i >= fp() ? 1 : 0); };
 const slideRange = f => { const a = firstSlide(f); return f.n > 1 ? `Slides ${a}–${a + f.n - 1}` : `Slide ${a}`; };
 function moveFrame(f, to) {
   const i = frames.indexOf(f); to = clamp(to, 0, frames.length - 1);
@@ -541,7 +545,7 @@ const FULL = { full: true };   // marker for the “Whole page” card
 function showInPost(f) {
   if (f !== FULL && (!f || !frames.includes(f))) return;
   if (f === FULL && !fullPage) return;
-  const w = pscroll.clientWidth, i = f === FULL ? postSlides.length - 1 : firstSlide(f) - 1;
+  const w = pscroll.clientWidth, i = f === FULL ? fullStart() - 1 : firstSlide(f) - 1;
   if (postSlides.length > i) pscroll.scrollTo({ left: i * w, behavior: "smooth" });
 }
 function select(f) {
@@ -554,6 +558,7 @@ function select(f) {
 
 function removeFrame(f) {
   f.el.remove();
+  if (fullPos != null && frames.indexOf(f) < fp()) fullPos--;
   frames = frames.filter(g => g !== f);
   if (sel === f) sel = null;
   layoutAll(); renderSide();
@@ -695,7 +700,7 @@ let dragF = null, fullCv = null, fullShut = false;
 function fullCard(W, H) {
   const c = document.createElement("div");
   c.className = "card full" + (fullShut ? " shut" : "") + (fullPage ? "" : " off");
-  c.innerHTML = `<div class="ch"><span class="chev">▾</span><b>Whole page</b><span class="cn">${fullPage ? "Slide " + used() : "off"}</span></div><div class="cb"><label class="mk"><input type="checkbox" class="fpi"> Add as last slide</label><div class="strip"></div><label class="mk"><input type="checkbox" class="fb"> Add border (colour &amp; size)</label><div class="mrow fo"><label>Border colour <input type="color" class="ffc"></label><label><input type="checkbox" class="fau"> automatic</label></div><label class="sl fo">Size <input type="range" class="fsc" min="30" max="100" step="1"> <span class="fsv"></span></label></div><button class="fcr" title="Set the crop back to the whole page">Reset crop</button></div>`;
+  c.innerHTML = `<div class="ch"><span class="grip" title="Drag to reorder">⠿</span><span class="chev">▾</span><b>Whole page</b><span class="cn">${fullPage ? "Slide " + fullStart() : "off"}</span><button class="up" title="Move up">↑</button><button class="dn" title="Move down">↓</button></div><div class="cb"><label class="mk"><input type="checkbox" class="fpi"> Add as slide</label><div class="strip"></div><label class="mk"><input type="checkbox" class="fb"> Add border (colour &amp; size)</label><div class="mrow fo"><label>Border colour <input type="color" class="ffc"></label><label><input type="checkbox" class="fau"> automatic</label></div><label class="sl fo">Size <input type="range" class="fsc" min="30" max="100" step="1"> <span class="fsv"></span></label></div><button class="fcr" title="Set the crop back to the whole page">Reset crop</button></div>`;
   fullCv = document.createElement("canvas"); fullCv.width = Math.round(W / 6); fullCv.height = Math.round(H / 6);
   c.querySelector(".strip").appendChild(fullCv);
   const fpi = c.querySelector(".fpi"), fb = c.querySelector(".fb"), ffc = c.querySelector(".ffc"), fau = c.querySelector(".fau"), fsc = c.querySelector(".fsc"), fsv = c.querySelector(".fsv");
@@ -708,11 +713,20 @@ function fullCard(W, H) {
   sync();
   c.querySelector(".fcr").addEventListener("click", e => { e.stopPropagation(); fullOpt.rect = null; layoutCbox(); queuePreview(); });
   c.addEventListener("click", () => { fullSel = true; select(null); fullSel = true; layoutCbox(); if (fullPage) showInPost(FULL); });
+  const moveFull = to => { to = clamp(to, 0, frames.length); if (to === fp()) return; fullPos = to >= frames.length ? null : to; layoutAll(); renderSide(); fullCard_scroll(); };
+  const fullCard_scroll = () => { const el = side.querySelector(".card.full"); el && el.scrollIntoView({ block: "nearest" }); showInPost(FULL); };
+  const fup = c.querySelector(".up"), fdn = c.querySelector(".dn");
+  fup.disabled = fp() === 0; fdn.disabled = fp() >= frames.length;
+  fup.addEventListener("click", e => { e.stopPropagation(); moveFull(fp() - 1); });
+  fdn.addEventListener("click", e => { e.stopPropagation(); moveFull(fp() + 1); });
+  c.querySelector(".grip").addEventListener("mousedown", () => { c.draggable = true; });
+  c.addEventListener("dragstart", e => { if (!c.draggable) return; dragF = FULL; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "page"); c.classList.add("drag"); });
+  c.addEventListener("dragend", () => { c.draggable = false; c.classList.remove("drag"); side.querySelectorAll(".dropbefore,.dropafter").forEach(x => x.classList.remove("dropbefore", "dropafter")); dragF = null; });
   c.querySelector(".ch").addEventListener("click", () => { fullShut = !fullShut; c.classList.toggle("shut", fullShut); });
   fpi.addEventListener("change", () => {
     fullPage = fpi.checked;
     if (used() > MAX_SLIDES) { fullPage = false; toast(`No room: already ${MAX_SLIDES} slides (limit).`); }
-    renderSide();
+    layoutAll(); renderSide();
   });
   fb.addEventListener("change", () => { fullOpt.border = fb.checked; sync(); queuePreview(); });
   fau.addEventListener("change", () => { fullOpt.auto = fau.checked; sync(); queuePreview(); });
@@ -730,6 +744,7 @@ function renderSide() {
   fullCv = null;
   if (!frames.length) { side.appendChild(hint); if (imgW) side.appendChild(fullCard(W, H)); return; }
   frames.forEach((f, i) => {
+    if (i === fp()) side.appendChild(fullCard(W, H));
     const c = document.createElement("div");
     c.className = "card" + (f === sel ? " sel" : "") + (f.shut ? " shut" : "");
     c.style.setProperty("--c", color(i));
@@ -771,6 +786,7 @@ function renderSide() {
     c.addEventListener("drop", e => {
       if (!dragF || dragF === f) return; e.preventDefault();
       const after = e.clientY > c.getBoundingClientRect().top + c.offsetHeight / 2;
+      if (dragF === FULL) { const t = frames.indexOf(f) + (after ? 1 : 0); fullPos = t >= frames.length ? null : t; layoutAll(); renderSide(); showInPost(FULL); return; }
       let to = frames.indexOf(f) + (after ? 1 : 0); if (frames.indexOf(dragF) < to) to--;
       moveFrame(dragF, to);
     });
@@ -784,7 +800,7 @@ function renderSide() {
     c.querySelector(".dl").addEventListener("click", e => { e.stopPropagation(); exportFrames([f]); });
     side.appendChild(c);
   });
-  side.appendChild(fullCard(W, H));
+  if (fp() >= frames.length) side.appendChild(fullCard(W, H));
   const total = frames.reduce((s, f) => s + f.n, 0) + (fullPage ? 1 : 0);
   side.insertAdjacentHTML("beforeend", `<div class="total${total >= MAX_SLIDES ? " warn" : ""}">${frames.length} panel(s), ${total} of ${MAX_SLIDES} slides in total (Instagram limit).${total >= MAX_SLIDES ? " The carousel is full." : ""}</div>`);
   queuePreview();
@@ -831,16 +847,20 @@ function renderPost() {
   $("#pempty").hidden = frames.length > 0;
   if (!frames.length) { postKey = ""; postSlides = []; return; }
   const { w: W, h: H } = FORMATS[fmt], pw = 520, ph = Math.round(pw * H / W);
-  const key = fmt + "|" + fullPage + "|" + frames.map(f => f.n).join(",");
+  const key = fmt + "|" + fullPage + "|" + fp() + "|" + frames.map(f => f.n).join(",");
   if (key !== postKey) {
     postKey = key; postSlides = [];
     const keep = pscroll.scrollLeft / Math.max(pscroll.clientWidth, 1);
     pscroll.innerHTML = "";
-    frames.forEach(f => { for (let k = 0; k < f.n; k++) {
-      const cv = document.createElement("canvas"); cv.width = pw; cv.height = ph;
-      pscroll.appendChild(cv); postSlides.push({ cv, f, k });
-    } });
-    if (fullPage) { const cv = document.createElement("canvas"); cv.width = pw; cv.height = ph; pscroll.appendChild(cv); postSlides.push({ cv, full: true }); }
+    const addFull = () => { const cv = document.createElement("canvas"); cv.width = pw; cv.height = ph; pscroll.appendChild(cv); postSlides.push({ cv, full: true }); };
+    frames.forEach((f, i) => {
+      if (fullPage && i === fp()) addFull();
+      for (let k = 0; k < f.n; k++) {
+        const cv = document.createElement("canvas"); cv.width = pw; cv.height = ph;
+        pscroll.appendChild(cv); postSlides.push({ cv, f, k });
+      }
+    });
+    if (fullPage && fp() >= frames.length) addFull();
     $("#pdots").innerHTML = postSlides.map(() => "<span></span>").join("");
     pscroll.scrollLeft = keep * pscroll.clientWidth;
     postUpdate();
@@ -970,24 +990,26 @@ async function exportFrames(list, asZip = false, withFull = false) {
     }
     names.push(name);
   }
+  async function emitFull() {
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    drawFull(cv.getContext("2d"), W, H); sharpen(cv.getContext("2d"), W, H);
+    const blob = await new Promise(r => cv.toBlob(r, type, 0.95));
+    await emit(`${base}_p${pad(fp() + 1)}_whole-page.${ext}`, blob);
+  }
   for (const f of list) {
     const i = frames.indexOf(f);
+    if (withFull && fullPage && i === fp()) await emitFull();
     if (f.mask && f.auto) f.fill = edgeColor(f.mask);
     for (let k = 0; k < f.n; k++) {
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       drawSlide(cv.getContext("2d"), f, k, W, H); sharpen(cv.getContext("2d"), W, H);
       const blob = await new Promise(r => cv.toBlob(r, type, 0.95));
-      const name = f.n === 1 ? `${base}_p${pad(i + 1)}.${ext}` : `${base}_p${pad(i + 1)}_${k + 1}-${f.n}.${ext}`;
+      const pn = i + 1 + (withFull && fullPage && i >= fp() ? 1 : 0);
+      const name = f.n === 1 ? `${base}_p${pad(pn)}.${ext}` : `${base}_p${pad(pn)}_${k + 1}-${f.n}.${ext}`;
       await emit(name, blob);
     }
   }
-  if (withFull && fullPage) {
-    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    drawFull(cv.getContext("2d"), W, H); sharpen(cv.getContext("2d"), W, H);
-    const blob = await new Promise(r => cv.toBlob(r, type, 0.95));
-    const name = `${base}_p${pad(frames.length + 1)}_whole-page.${ext}`;
-    await emit(name, blob);
-  }
+  if (withFull && fullPage && fp() >= frames.length) await emitFull();
   if (asZip) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(makeZip(zipFiles));
@@ -1006,7 +1028,7 @@ kv("get", "session").then(sv => {
   if (!sv || !sv.blob) return;
   fmt = FORMATS[sv.fmt] ? sv.fmt : fmt; fmtSel.value = fmt;
   defN = sv.defN || 1; defNSel.value = defN;
-  fullPage = sv.fullPage !== false; fullOpt = cleanFull(sv.fullOpt);
+  fullPage = sv.fullPage !== false; fullPos = cleanPos(sv.fullPos); fullOpt = cleanFull(sv.fullOpt);
   setSharp(sv.sharp);
   if (sv.type) typeSel.value = sv.type;
   loadURL(URL.createObjectURL(sv.blob), sv.name, sv.blob, sv.frames);

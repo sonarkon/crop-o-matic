@@ -13,7 +13,7 @@ Everything runs in your browser. Your images are never uploaded.
 - Aspect-locked frames: 4:5 portrait (1080×1350), 1:1 square, 1.91:1 landscape
 - Wide panels: set Slides to 2, 3 … and the panel is cut into seamless carousel slides
 - Mask crops: crop a panel freely; the rest of the frame is filled with the crop's edge colour, and the frame may reach beyond the page edge
-- Whole-page slide as the last slide: border colour (auto or manual), size, and a crop box
+- Whole-page slide that you can place anywhere in the carousel (drag or ↑↓): border colour (auto or manual), size, and a crop box
 - Live Instagram-style post preview that follows your selection
 - Optional sharpening (unsharp mask) with a hold-to-compare button, applied to the preview and the exported slides
 - Reorder panels by dragging, global slide numbers, 20-slide limit enforced
