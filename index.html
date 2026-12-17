@@ -833,7 +833,7 @@ function renderPreviews() {
 }
 
 /* ---------- Post preview: all slides in order, swipeable ---------- */
-let postKey = "", postSlides = [];
+let postKey = "", postSlides = [], uidN = 0;
 const pscroll = $("#pscroll");
 function postIndex() { return Math.round(pscroll.scrollLeft / Math.max(pscroll.clientWidth, 1)); }
 function postUpdate() {
@@ -847,7 +847,7 @@ function renderPost() {
   $("#pempty").hidden = frames.length > 0;
   if (!frames.length) { postKey = ""; postSlides = []; return; }
   const { w: W, h: H } = FORMATS[fmt], pw = 520, ph = Math.round(pw * H / W);
-  const key = fmt + "|" + fullPage + "|" + fp() + "|" + frames.map(f => f.n).join(",");
+  const key = fmt + "|" + fullPage + "|" + fp() + "|" + frames.map(f => (f.uid || (f.uid = ++uidN)) + "x" + f.n).join(",");
   if (key !== postKey) {
     postKey = key; postSlides = [];
     const keep = pscroll.scrollLeft / Math.max(pscroll.clientWidth, 1);
